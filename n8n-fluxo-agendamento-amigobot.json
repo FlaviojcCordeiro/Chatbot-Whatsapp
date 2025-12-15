@@ -1,0 +1,1937 @@
+{
+  "name": "Agendamento Amigobot - Completo",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "amigobot/agendamento",
+        "httpMethod": "POST",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "id": "webhook-trigger",
+      "name": "Webhook Entrada"
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Validação de Input com campos obrigatórios e formatos\ntry {\n  const input = $input.item.json.body || $input.item.json;\n  console.log('[WEBHOOK] Recebido:', JSON.stringify(input));\n  \n  // Campos obrigatórios básicos (sem PIN)\n  const required = ['acao', 'telefone'];\n  const missing = required.filter(f => !input[f]);\n  \n  if (missing.length > 0) {\n    console.log('[VALIDACAO] Campos faltando:', missing.join(', '));\n    return [{\n      json: {\n        erro: `Campos obrigatórios faltando: ${missing.join(', ')}`,\n        status: 400,\n        timestamp: new Date().toISOString()\n      }\n    }];\n  }\n  \n  // Validação de formato de telefone (apenas dígitos, 10-11 caracteres)\n  const telLimpo = input.telefone.replace(/\\D/g, '');\n  if (telLimpo.length < 10 || telLimpo.length > 13) {\n    console.log('[VALIDACAO] Telefone inválido:', input.telefone);\n    return [{\n      json: {\n        erro: 'Telefone inválido (deve ter 10-13 dígitos)',\n        status: 400,\n        timestamp: new Date().toISOString()\n      }\n    }];\n  }\n  \n  // Normaliza telefone\n  input.telefone = telLimpo;\n  \n  console.log('[VALIDACAO] Input válido para ação:', input.acao);\n  return [{ json: input }];\n  \n} catch (error) {\n  console.log('[ERRO] Falha na validação de input:', error.message);\n  return [{\n    json: {\n      erro: 'Erro interno na validação',\n      detalhes: error.message,\n      status: 500,\n      timestamp: new Date().toISOString()\n    }\n  }];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300],
+      "id": "validate-input",
+      "name": "Validar Input"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.erro }}",
+              "operator": { "type": "any", "operation": "notExists" }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [680, 300],
+      "id": "check-input-valid",
+      "name": "Input Válido?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": "={{ $json.status || 400 }}"
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [680, 480],
+      "id": "response-error-input",
+      "name": "Erro Input"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.acao }}",
+                    "rightValue": "criar_paciente",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "Criar Paciente"
+            },
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.acao }}",
+                    "rightValue": "agendar",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "Agendar"
+            },
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.acao }}",
+                    "rightValue": "reagendar",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "Reagendar"
+            },
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.acao }}",
+                    "rightValue": "cancelar",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "Cancelar"
+            },
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.acao }}",
+                    "rightValue": "consultar",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "Consultar"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [900, 300],
+      "id": "switch-rotas",
+      "name": "Switch Rotas"
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Validação específica para criar paciente\ntry {\n  const data = $input.item.json;\n  console.log('[CRIAR_PACIENTE] Iniciando validação');\n  \n  const required = ['nome', 'telefone', 'cpf', 'email'];\n  const missing = required.filter(f => !data[f]);\n  \n  if (missing.length > 0) {\n    console.log('[CRIAR_PACIENTE] Campos faltando:', missing.join(', '));\n    return [{\n      json: {\n        erro: `Criar Paciente - campos faltando: ${missing.join(', ')}`,\n        status: 400\n      }\n    }];\n  }\n  \n  // Validação de CPF (11 dígitos)\n  const cpfLimpo = data.cpf.replace(/\\D/g, '');\n  if (cpfLimpo.length !== 11) {\n    console.log('[CRIAR_PACIENTE] CPF inválido:', data.cpf);\n    return [{ json: { erro: 'CPF inválido (deve ter 11 dígitos)', status: 400 } }];\n  }\n  \n  // Validação de dígitos verificadores do CPF\n  const validarCPF = (cpf) => {\n    if (/^(\\d)\\1+$/.test(cpf)) return false;\n    let soma = 0;\n    for (let i = 0; i < 9; i++) soma += parseInt(cpf[i]) * (10 - i);\n    let resto = (soma * 10) % 11;\n    if (resto === 10 || resto === 11) resto = 0;\n    if (resto !== parseInt(cpf[9])) return false;\n    soma = 0;\n    for (let i = 0; i < 10; i++) soma += parseInt(cpf[i]) * (11 - i);\n    resto = (soma * 10) % 11;\n    if (resto === 10 || resto === 11) resto = 0;\n    return resto === parseInt(cpf[10]);\n  };\n  \n  if (!validarCPF(cpfLimpo)) {\n    console.log('[CRIAR_PACIENTE] CPF com dígito verificador inválido');\n    return [{ json: { erro: 'CPF com dígito verificador inválido', status: 400 } }];\n  }\n  \n  // Validação de email\n  const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$/;\n  if (!emailRegex.test(data.email)) {\n    console.log('[CRIAR_PACIENTE] Email inválido:', data.email);\n    return [{ json: { erro: 'Email inválido', status: 400 } }];\n  }\n  \n  // Validação de data de nascimento (se fornecida)\n  if (data.data_nascimento) {\n    const dataRegex = /^\\d{4}-\\d{2}-\\d{2}$/;\n    if (!dataRegex.test(data.data_nascimento)) {\n      console.log('[CRIAR_PACIENTE] Data nascimento inválida:', data.data_nascimento);\n      return [{ json: { erro: 'Data de nascimento inválida (formato: YYYY-MM-DD)', status: 400 } }];\n    }\n  }\n  \n  // Normaliza dados\n  data.cpf = cpfLimpo;\n  data.email = data.email.toLowerCase().trim();\n  data.nome = data.nome.trim();\n  \n  console.log('[CRIAR_PACIENTE] Validado com sucesso:', data.nome);\n  return [{ json: data }];\n  \n} catch (error) {\n  console.log('[ERRO] Falha na validação criar paciente:', error.message);\n  return [{\n    json: {\n      erro: 'Erro interno na validação',\n      detalhes: error.message,\n      status: 500\n    }\n  }];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 60],
+      "id": "validate-criar-paciente",
+      "name": "Validar Criar Paciente"
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Validação específica para agendar\ntry {\n  const data = $input.item.json;\n  console.log('[AGENDAR] Iniciando validação');\n  \n  const required = ['telefone', 'convenio_id', 'event_id', 'user_id', 'place_id', 'start_date'];\n  const missing = required.filter(f => !data[f]);\n  \n  if (missing.length > 0) {\n    console.log('[AGENDAR] Campos faltando:', missing.join(', '));\n    return [{\n      json: {\n        erro: `Agendar - campos faltando: ${missing.join(', ')}`,\n        status: 400\n      }\n    }];\n  }\n  \n  // Validação de formato ISO para start_date\n  const isoRegex = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}/;\n  if (!isoRegex.test(data.start_date)) {\n    console.log('[AGENDAR] start_date inválido:', data.start_date);\n    return [{ json: { erro: 'start_date deve estar em formato ISO (YYYY-MM-DDTHH:mm:ss)', status: 400 } }];\n  }\n  \n  // Validação de data futura\n  const dataAgendamento = new Date(data.start_date);\n  const agora = new Date();\n  if (dataAgendamento <= agora) {\n    console.log('[AGENDAR] Data no passado:', data.start_date);\n    return [{ json: { erro: 'Data de agendamento deve ser futura', status: 400 } }];\n  }\n  \n  // Validação de CPF se fornecido\n  if (data.cpf) {\n    const cpfLimpo = data.cpf.replace(/\\D/g, '');\n    if (cpfLimpo.length !== 11) {\n      console.log('[AGENDAR] CPF inválido:', data.cpf);\n      return [{ json: { erro: 'CPF inválido (deve ter 11 dígitos)', status: 400 } }];\n    }\n    data.cpf = cpfLimpo;\n  }\n  \n  // Validação de email se fornecido\n  if (data.email) {\n    const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$/;\n    if (!emailRegex.test(data.email)) {\n      console.log('[AGENDAR] Email inválido:', data.email);\n      return [{ json: { erro: 'Email inválido', status: 400 } }];\n    }\n    data.email = data.email.toLowerCase().trim();\n  }\n  \n  // Validação de IDs numéricos\n  const numericFields = ['convenio_id', 'event_id', 'user_id', 'place_id'];\n  for (const field of numericFields) {\n    if (isNaN(parseInt(data[field]))) {\n      console.log('[AGENDAR] Campo não numérico:', field, data[field]);\n      return [{ json: { erro: `${field} deve ser um número válido`, status: 400 } }];\n    }\n  }\n  \n  console.log('[AGENDAR] Validado:', data.telefone, 'para', data.start_date);\n  return [{ json: data }];\n  \n} catch (error) {\n  console.log('[ERRO] Falha na validação agendar:', error.message);\n  return [{\n    json: {\n      erro: 'Erro interno na validação',\n      detalhes: error.message,\n      status: 500\n    }\n  }];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 180],
+      "id": "validate-agendar",
+      "name": "Validar Agendar"
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Validação específica para reagendar\ntry {\n  const data = $input.item.json;\n  console.log('[REAGENDAR] Iniciando validação');\n  \n  const required = ['attendance_id', 'start_date'];\n  const missing = required.filter(f => !data[f]);\n  \n  if (missing.length > 0) {\n    console.log('[REAGENDAR] Campos faltando:', missing.join(', '));\n    return [{\n      json: {\n        erro: `Reagendar - campos faltando: ${missing.join(', ')}`,\n        status: 400\n      }\n    }];\n  }\n  \n  // Validação de formato ISO para start_date\n  const isoRegex = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}/;\n  if (!isoRegex.test(data.start_date)) {\n    console.log('[REAGENDAR] start_date inválido:', data.start_date);\n    return [{ json: { erro: 'start_date deve estar em formato ISO (YYYY-MM-DDTHH:mm:ss)', status: 400 } }];\n  }\n  \n  // Validação de data futura\n  const dataAgendamento = new Date(data.start_date);\n  const agora = new Date();\n  if (dataAgendamento <= agora) {\n    console.log('[REAGENDAR] Data no passado:', data.start_date);\n    return [{ json: { erro: 'Nova data deve ser futura', status: 400 } }];\n  }\n  \n  // Validação de attendance_id numérico\n  if (isNaN(parseInt(data.attendance_id))) {\n    console.log('[REAGENDAR] attendance_id não numérico:', data.attendance_id);\n    return [{ json: { erro: 'attendance_id deve ser um número válido', status: 400 } }];\n  }\n  \n  console.log('[REAGENDAR] Validado:', data.attendance_id, 'para', data.start_date);\n  return [{ json: data }];\n  \n} catch (error) {\n  console.log('[ERRO] Falha na validação reagendar:', error.message);\n  return [{\n    json: {\n      erro: 'Erro interno na validação',\n      detalhes: error.message,\n      status: 500\n    }\n  }];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 300],
+      "id": "validate-reagendar",
+      "name": "Validar Reagendar"
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Validação específica para cancelar\ntry {\n  const data = $input.item.json;\n  console.log('[CANCELAR] Iniciando validação');\n  \n  const required = ['attendance_id'];\n  const missing = required.filter(f => !data[f]);\n  \n  if (missing.length > 0) {\n    console.log('[CANCELAR] Campos faltando:', missing.join(', '));\n    return [{\n      json: {\n        erro: `Cancelar - campos faltando: ${missing.join(', ')}`,\n        status: 400\n      }\n    }];\n  }\n  \n  // Validação de attendance_id numérico\n  if (isNaN(parseInt(data.attendance_id))) {\n    console.log('[CANCELAR] attendance_id não numérico:', data.attendance_id);\n    return [{ json: { erro: 'attendance_id deve ser um número válido', status: 400 } }];\n  }\n  \n  // Motivo do cancelamento (opcional mas recomendado)\n  if (data.motivo) {\n    data.motivo = data.motivo.trim().substring(0, 500); // Limita a 500 caracteres\n  }\n  \n  console.log('[CANCELAR] Validado:', data.attendance_id);\n  return [{ json: data }];\n  \n} catch (error) {\n  console.log('[ERRO] Falha na validação cancelar:', error.message);\n  return [{\n    json: {\n      erro: 'Erro interno na validação',\n      detalhes: error.message,\n      status: 500\n    }\n  }];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 420],
+      "id": "validate-cancelar",
+      "name": "Validar Cancelar"
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Validação específica para consultar agendamentos\ntry {\n  const data = $input.item.json;\n  console.log('[CONSULTAR] Iniciando validação');\n  \n  // Deve ter pelo menos um critério de busca\n  const criterios = ['attendance_id', 'telefone', 'cpf', 'paciente_id'];\n  const temCriterio = criterios.some(c => data[c]);\n  \n  if (!temCriterio) {\n    console.log('[CONSULTAR] Nenhum critério de busca fornecido');\n    return [{\n      json: {\n        erro: 'Consultar - forneça pelo menos um critério: attendance_id, telefone, cpf ou paciente_id',\n        status: 400\n      }\n    }];\n  }\n  \n  // Normaliza CPF se fornecido\n  if (data.cpf) {\n    data.cpf = data.cpf.replace(/\\D/g, '');\n  }\n  \n  // Normaliza telefone se fornecido\n  if (data.telefone) {\n    data.telefone = data.telefone.replace(/\\D/g, '');\n  }\n  \n  console.log('[CONSULTAR] Validado com critérios:', criterios.filter(c => data[c]).join(', '));\n  return [{ json: data }];\n  \n} catch (error) {\n  console.log('[ERRO] Falha na validação consultar:', error.message);\n  return [{\n    json: {\n      erro: 'Erro interno na validação',\n      detalhes: error.message,\n      status: 500\n    }\n  }];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 540],
+      "id": "validate-consultar",
+      "name": "Validar Consultar"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"erro\": \"Ação inválida. Use: criar_paciente, agendar, reagendar, cancelar, consultar\", \"status\": 400, \"timestamp\": $now.toISO() } }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1120, 660],
+      "id": "erro-rota-invalida",
+      "name": "Erro Rota"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.erro }}",
+              "operator": { "type": "any", "operation": "exists" }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1340, 60],
+      "id": "check-erro-criar",
+      "name": "Tem Erro?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": "={{ $json.status || 400 }}"
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1340, -60],
+      "id": "erro-validacao-criar",
+      "name": "Erro Validação"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://amigobot-api.amigoapp.com.br/patients",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ $env.AMIGOBOT_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  name: $json.nome,\n  email: $json.email,\n  birth_date: $json.data_nascimento || '',\n  cpf: $json.cpf\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1560, 120],
+      "id": "criar-paciente-api",
+      "name": "POST Patient",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.id }}",
+              "operator": { "type": "number", "operation": "exists" }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1780, 120],
+      "id": "paciente-criado-ok",
+      "name": "Criado?"
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "tableId": "pacientes",
+        "dataMode": "defineBelow",
+        "columnsUi": {
+          "values": [
+            {
+              "column": "conversa_id",
+              "value": "={{ $('Validar Criar Paciente').item.json.telefone }}"
+            },
+            {
+              "column": "nome",
+              "value": "={{ $('Validar Criar Paciente').item.json.nome }}"
+            },
+            {
+              "column": "telefone",
+              "value": "={{ $('Validar Criar Paciente').item.json.telefone }}"
+            },
+            {
+              "column": "cpf",
+              "value": "={{ $('Validar Criar Paciente').item.json.cpf }}"
+            },
+            {
+              "column": "email",
+              "value": "={{ $('Validar Criar Paciente').item.json.email }}"
+            },
+            {
+              "column": "convenio",
+              "value": "={{ $('Validar Criar Paciente').item.json.convenio || '' }}"
+            },
+            {
+              "column": "pacientes_id",
+              "value": "={{ $json.id }}"
+            },
+            {
+              "column": "status",
+              "value": "ativo"
+            },
+            {
+              "column": "created_at",
+              "value": "={{ $now.toISO() }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [2000, 40],
+      "id": "salvar-paciente-supabase",
+      "name": "Salvar Supabase",
+      "credentials": {
+        "supabaseApi": {
+          "id": "{{SUPABASE_CRED_ID}}",
+          "name": "Supabase NOCODE"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Log de sucesso na criação de paciente\nconsole.log('[CRIAR_PACIENTE] Sucesso - Paciente criado:', $json.pacientes_id);\n\nreturn [{\n  json: {\n    sucesso: true,\n    mensagem: 'Paciente criado com sucesso',\n    paciente_id: $json.pacientes_id,\n    nome: $json.nome,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2220, 40],
+      "id": "log-sucesso-criar",
+      "name": "Log Sucesso Criar"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 201
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2440, 40],
+      "id": "sucesso-criar-paciente",
+      "name": "Sucesso"
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Log de erro na API\nconsole.log('[CRIAR_PACIENTE] Erro API:', JSON.stringify($json));\n\nreturn [{\n  json: {\n    erro: 'Erro ao criar paciente na API',\n    detalhes: $json,\n    status: 500,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1780, 240],
+      "id": "log-erro-api-criar",
+      "name": "Log Erro API"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 500
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2000, 240],
+      "id": "erro-api-criar",
+      "name": "Erro API"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.erro }}",
+              "operator": { "type": "any", "operation": "exists" }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1340, 180],
+      "id": "check-erro-agendar",
+      "name": "Tem Erro?1"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": "={{ $json.status || 400 }}"
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1340, 80],
+      "id": "erro-validacao-agendar",
+      "name": "Erro Validação1"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "pacientes",
+        "returnAll": false,
+        "limit": 1,
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "telefone",
+              "keyValue": "={{ $json.telefone }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [1560, 240],
+      "id": "buscar-paciente-tel",
+      "name": "Buscar Paciente Tel",
+      "credentials": {
+        "supabaseApi": {
+          "id": "{{SUPABASE_CRED_ID}}",
+          "name": "Supabase NOCODE"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Log do resultado da busca por telefone\nconst resultado = $input.item.json;\nconsole.log('[AGENDAR] Busca por telefone - Resultado:', resultado.pacientes_id ? 'Encontrado' : 'Não encontrado');\n\nreturn [{ json: resultado }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1780, 240],
+      "id": "log-busca-tel",
+      "name": "Log Busca Tel"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.pacientes_id }}",
+              "operator": { "type": "string", "operation": "exists" }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [2000, 240],
+      "id": "encontrado-tel",
+      "name": "Encontrado Tel?"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "pacientes",
+        "returnAll": false,
+        "limit": 1,
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "cpf",
+              "keyValue": "={{ $('Validar Agendar').item.json.cpf }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [2000, 380],
+      "id": "buscar-paciente-cpf",
+      "name": "Buscar Paciente CPF",
+      "credentials": {
+        "supabaseApi": {
+          "id": "{{SUPABASE_CRED_ID}}",
+          "name": "Supabase NOCODE"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Log do resultado da busca por CPF\nconst resultado = $input.item.json;\nconsole.log('[AGENDAR] Busca por CPF - Resultado:', resultado.pacientes_id ? 'Encontrado' : 'Não encontrado');\n\nreturn [{ json: resultado }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2220, 380],
+      "id": "log-busca-cpf",
+      "name": "Log Busca CPF"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.pacientes_id }}",
+              "operator": { "type": "string", "operation": "exists" }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [2440, 380],
+      "id": "encontrado-cpf",
+      "name": "Encontrado CPF?"
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Log antes de criar paciente no fluxo de agendamento\nconst dados = $('Validar Agendar').item.json;\nconsole.log('[AGENDAR] Paciente não encontrado - Criando novo paciente:', dados.nome || dados.telefone);\n\nreturn [{ json: dados }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2440, 520],
+      "id": "log-criar-paciente-agendar",
+      "name": "Log Criar Paciente"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://amigobot-api.amigoapp.com.br/patients",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ $env.AMIGOBOT_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  name: $('Validar Agendar').item.json.nome,\n  email: $('Validar Agendar').item.json.email,\n  birth_date: $('Validar Agendar').item.json.data_nascimento || '',\n  cpf: $('Validar Agendar').item.json.cpf\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2660, 520],
+      "id": "criar-paciente-api-agendar",
+      "name": "POST Patient1",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.id }}",
+              "operator": { "type": "number", "operation": "exists" }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [2880, 520],
+      "id": "paciente-criado-ok-agendar",
+      "name": "Criado?1"
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "tableId": "pacientes",
+        "dataMode": "defineBelow",
+        "columnsUi": {
+          "values": [
+            {
+              "column": "conversa_id",
+              "value": "={{ $('Validar Agendar').item.json.telefone }}"
+            },
+            {
+              "column": "nome",
+              "value": "={{ $('Validar Agendar').item.json.nome }}"
+            },
+            {
+              "column": "telefone",
+              "value": "={{ $('Validar Agendar').item.json.telefone }}"
+            },
+            {
+              "column": "cpf",
+              "value": "={{ $('Validar Agendar').item.json.cpf }}"
+            },
+            {
+              "column": "email",
+              "value": "={{ $('Validar Agendar').item.json.email }}"
+            },
+            {
+              "column": "convenio",
+              "value": "={{ $('Validar Agendar').item.json.convenio || '' }}"
+            },
+            {
+              "column": "pacientes_id",
+              "value": "={{ $json.id }}"
+            },
+            {
+              "column": "status",
+              "value": "ativo"
+            },
+            {
+              "column": "created_at",
+              "value": "={{ $now.toISO() }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [3100, 460],
+      "id": "salvar-paciente-agendar",
+      "name": "Salvar Supabase1",
+      "credentials": {
+        "supabaseApi": {
+          "id": "{{SUPABASE_CRED_ID}}",
+          "name": "Supabase NOCODE"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Log de erro ao criar paciente\nconsole.log('[AGENDAR] Erro ao criar paciente:', JSON.stringify($json));\n\nreturn [{\n  json: {\n    erro: 'Erro ao criar paciente',\n    detalhes: $json,\n    status: 500,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2880, 660],
+      "id": "log-erro-criar-pac",
+      "name": "Log Erro Criar"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 500
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [3100, 660],
+      "id": "erro-criar-pac-agendar",
+      "name": "Erro Criar Pac"
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Merge de dados para agendamento com log\ntry {\n  const validar = $('Validar Agendar').item.json;\n  \n  // Fallback: tenta obter paciente de diferentes fontes\n  let paciente = null;\n  \n  try {\n    paciente = $('Log Busca Tel').item.json;\n    if (paciente && paciente.pacientes_id) {\n      console.log('[MERGE] Paciente encontrado por telefone:', paciente.pacientes_id);\n    }\n  } catch (e) {}\n  \n  if (!paciente || !paciente.pacientes_id) {\n    try {\n      paciente = $('Log Busca CPF').item.json;\n      if (paciente && paciente.pacientes_id) {\n        console.log('[MERGE] Paciente encontrado por CPF:', paciente.pacientes_id);\n      }\n    } catch (e) {}\n  }\n  \n  if (!paciente || !paciente.pacientes_id) {\n    try {\n      paciente = $('Salvar Supabase1').item.json;\n      if (paciente && paciente.pacientes_id) {\n        console.log('[MERGE] Paciente recém criado:', paciente.pacientes_id);\n      }\n    } catch (e) {}\n  }\n  \n  if (!paciente || !paciente.pacientes_id) {\n    console.log('[MERGE] ERRO - Paciente não encontrado em nenhuma fonte');\n    return [{\n      json: {\n        erro: 'Paciente não encontrado ou não foi possível criar',\n        status: 404\n      }\n    }];\n  }\n  \n  console.log('[MERGE] Dados mesclados para agendamento - Paciente:', paciente.pacientes_id);\n  \n  return [{\n    json: {\n      ...validar,\n      paciente_id: paciente.pacientes_id\n    }\n  }];\n  \n} catch (error) {\n  console.log('[ERRO] Falha no merge de dados:', error.message);\n  return [{\n    json: {\n      erro: 'Erro ao processar dados do paciente',\n      detalhes: error.message,\n      status: 500\n    }\n  }];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3320, 340],
+      "id": "merge-dados-agendar",
+      "name": "Merge Dados"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.erro }}",
+              "operator": { "type": "any", "operation": "exists" }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [3540, 340],
+      "id": "check-erro-merge",
+      "name": "Erro Merge?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": "={{ $json.status || 500 }}"
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [3540, 500],
+      "id": "erro-merge",
+      "name": "Erro Merge"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ \"https://amigobot-api.amigoapp.com.br/doctors/\" + $json.user_id + \"/available-dates?insurance_id=\" + $json.convenio_id + \"&place_id=\" + $json.place_id + \"&event_id=\" + $json.event_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ $env.AMIGOBOT_TOKEN }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3760, 280],
+      "id": "get-available-dates",
+      "name": "GET Available Dates",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Verificação de disponibilidade com tratamento de erro\ntry {\n  const solicitada = $('Merge Dados').item.json.start_date;\n  const disponiveis = $input.item.json;\n  \n  console.log('[DISPONIBILIDADE] Verificando data:', solicitada);\n  \n  // Verifica se houve erro na API\n  if (disponiveis.error || disponiveis.erro) {\n    console.log('[DISPONIBILIDADE] Erro na API:', JSON.stringify(disponiveis));\n    return [{\n      json: {\n        erro: 'Erro ao verificar disponibilidade',\n        detalhes: disponiveis,\n        status: 503\n      }\n    }];\n  }\n  \n  if (!Array.isArray(disponiveis) || disponiveis.length === 0) {\n    console.log('[DISPONIBILIDADE] Nenhuma data disponível');\n    return [{\n      json: {\n        erro: 'Nenhuma data disponível para este médico/convênio',\n        status: 409\n      }\n    }];\n  }\n  \n  const dataSolicitada = solicitada.split('T')[0];\n  const dataDisponivel = disponiveis.some(slot => {\n    return slot.date && slot.date === dataSolicitada;\n  });\n  \n  if (!dataDisponivel) {\n    console.log('[DISPONIBILIDADE] Data não disponível:', dataSolicitada);\n    console.log('[DISPONIBILIDADE] Datas disponíveis:', disponiveis.slice(0, 5).map(d => d.date));\n    return [{\n      json: {\n        erro: 'Data/horário não disponível',\n        solicitada: solicitada,\n        disponiveis: disponiveis.slice(0, 10).map(d => d.date),\n        status: 409\n      }\n    }];\n  }\n  \n  console.log('[DISPONIBILIDADE] Data válida:', solicitada);\n  return [{ json: { disponivel: true, ...$('Merge Dados').item.json } }];\n  \n} catch (error) {\n  console.log('[ERRO] Falha na verificação de disponibilidade:', error.message);\n  return [{\n    json: {\n      erro: 'Erro ao verificar disponibilidade',\n      detalhes: error.message,\n      status: 500\n    }\n  }];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3980, 280],
+      "id": "check-disponibilidade",
+      "name": "Check Disponibilidade"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.erro }}",
+              "operator": { "type": "any", "operation": "exists" }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [4200, 280],
+      "id": "check-disponivel",
+      "name": "Disponível?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": "={{ $json.status || 409 }}"
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [4200, 440],
+      "id": "erro-indisponivel",
+      "name": "Erro Indisponível"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://amigobot-api.amigoapp.com.br/attendances",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ $env.AMIGOBOT_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  insurance_id: $json.convenio_id,\n  place_id: $json.place_id,\n  event_id: $json.event_id,\n  user_id: $json.user_id,\n  patient_id: $json.paciente_id,\n  start_date: $json.start_date,\n  scheduler_phone: $json.telefone\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [4420, 220],
+      "id": "post-attendance",
+      "name": "POST Attendance",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.id }}",
+              "operator": { "type": "number", "operation": "exists" }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [4640, 220],
+      "id": "attendance-criado",
+      "name": "Criado?2"
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "tableId": "agendamentos",
+        "dataMode": "defineBelow",
+        "columnsUi": {
+          "values": [
+            {
+              "column": "attendance_id",
+              "value": "={{ $json.id }}"
+            },
+            {
+              "column": "conversa_id",
+              "value": "={{ $('Check Disponibilidade').item.json.telefone }}"
+            },
+            {
+              "column": "paciente_id",
+              "value": "={{ $('Check Disponibilidade').item.json.paciente_id }}"
+            },
+            {
+              "column": "profissional_id",
+              "value": "={{ $('Check Disponibilidade').item.json.user_id }}"
+            },
+            {
+              "column": "unidade_id",
+              "value": "={{ $('Check Disponibilidade').item.json.place_id }}"
+            },
+            {
+              "column": "convenio_id",
+              "value": "={{ $('Check Disponibilidade').item.json.convenio_id }}"
+            },
+            {
+              "column": "event_id",
+              "value": "={{ $('Check Disponibilidade').item.json.event_id }}"
+            },
+            {
+              "column": "start_date",
+              "value": "={{ $('Check Disponibilidade').item.json.start_date }}"
+            },
+            {
+              "column": "status",
+              "value": "agendado"
+            },
+            {
+              "column": "dados_completos",
+              "value": "={{ JSON.stringify($json) }}"
+            },
+            {
+              "column": "created_at",
+              "value": "={{ $now.toISO() }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [4860, 160],
+      "id": "salvar-agendamento",
+      "name": "Salvar Agendamento",
+      "credentials": {
+        "supabaseApi": {
+          "id": "{{SUPABASE_CRED_ID}}",
+          "name": "Supabase NOCODE"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Log de sucesso do agendamento\nconst dados = $('Check Disponibilidade').item.json;\nconsole.log('[AGENDAR] Sucesso - Agendamento criado:', $json.attendance_id, 'para', dados.start_date);\n\nreturn [{\n  json: {\n    sucesso: true,\n    mensagem: 'Agendamento realizado com sucesso',\n    attendance_id: $json.attendance_id,\n    data: dados.start_date,\n    paciente_id: dados.paciente_id,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [5080, 160],
+      "id": "log-sucesso-agendar",
+      "name": "Log Sucesso Agendar"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 201
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [5300, 160],
+      "id": "sucesso-agendar",
+      "name": "Sucesso Agendar"
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Log de erro no POST attendance\nconsole.log('[AGENDAR] Erro ao criar agendamento:', JSON.stringify($json));\n\nreturn [{\n  json: {\n    erro: 'Falha ao criar agendamento',\n    detalhes: $json,\n    status: 500,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [4640, 360],
+      "id": "log-erro-attendance",
+      "name": "Log Erro Attendance"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 500
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [4860, 360],
+      "id": "erro-post-attendance",
+      "name": "Erro POST"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.erro }}",
+              "operator": { "type": "any", "operation": "exists" }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1340, 300],
+      "id": "check-erro-reagendar",
+      "name": "Tem Erro?2"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": "={{ $json.status || 400 }}"
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1340, 200],
+      "id": "erro-validacao-reagendar",
+      "name": "Erro Validação2"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "agendamentos",
+        "returnAll": false,
+        "limit": 1,
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "attendance_id",
+              "keyValue": "={{ $json.attendance_id }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [1560, 360],
+      "id": "buscar-agendamento-reagendar",
+      "name": "Buscar Agendamento",
+      "credentials": {
+        "supabaseApi": {
+          "id": "{{SUPABASE_CRED_ID}}",
+          "name": "Supabase NOCODE"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Log da busca de agendamento para reagendar\nconst resultado = $input.item.json;\nconsole.log('[REAGENDAR] Busca agendamento:', resultado.attendance_id ? 'Encontrado' : 'Não encontrado');\n\nreturn [{ json: resultado }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1780, 360],
+      "id": "log-busca-agendamento",
+      "name": "Log Busca Agend"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.attendance_id }}",
+              "operator": { "type": "number", "operation": "exists" }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [2000, 360],
+      "id": "agendamento-existe-reagendar",
+      "name": "Existe?1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "cancelado",
+              "operator": { "type": "string", "operation": "notEquals" }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [2220, 300],
+      "id": "check-status-reagendar",
+      "name": "Status OK?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"erro\": \"Não é possível reagendar um agendamento cancelado\", \"attendance_id\": $json.attendance_id, \"status\": 409, \"timestamp\": $now.toISO() } }}",
+        "options": {
+          "responseCode": 409
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2220, 460],
+      "id": "erro-status-reagendar",
+      "name": "Erro Status"
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ \"https://amigobot-api.amigoapp.com.br/attendances/\" + $json.attendance_id + \"/reschedule\" }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ $env.AMIGOBOT_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  start_date: $('Validar Reagendar').item.json.start_date\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2440, 300],
+      "id": "put-reschedule",
+      "name": "PUT Reschedule",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.id }}",
+              "operator": { "type": "number", "operation": "exists" }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [2660, 300],
+      "id": "reagendado-ok",
+      "name": "Sucesso?1"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "agendamentos",
+        "filterType": "string",
+        "filterString": "={{ \"attendance_id=eq.\" + $('Log Busca Agend').item.json.attendance_id }}",
+        "dataMode": "defineBelow",
+        "columnsUi": {
+          "values": [
+            {
+              "column": "start_date",
+              "value": "={{ $('Validar Reagendar').item.json.start_date }}"
+            },
+            {
+              "column": "status",
+              "value": "reagendado"
+            },
+            {
+              "column": "updated_at",
+              "value": "={{ $now.toISO() }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [2880, 240],
+      "id": "update-agendamento-reagendar",
+      "name": "Update Supabase",
+      "credentials": {
+        "supabaseApi": {
+          "id": "{{SUPABASE_CRED_ID}}",
+          "name": "Supabase NOCODE"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Log de sucesso do reagendamento\nconst novaData = $('Validar Reagendar').item.json.start_date;\nconst attendanceId = $('Log Busca Agend').item.json.attendance_id;\nconsole.log('[REAGENDAR] Sucesso - Reagendado:', attendanceId, 'para', novaData);\n\nreturn [{\n  json: {\n    sucesso: true,\n    mensagem: 'Agendamento reagendado com sucesso',\n    attendance_id: attendanceId,\n    nova_data: novaData,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3100, 240],
+      "id": "log-sucesso-reagendar",
+      "name": "Log Sucesso Reag"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [3320, 240],
+      "id": "sucesso-reagendar",
+      "name": "Sucesso Reagendar"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"erro\": \"Agendamento não encontrado\", \"attendance_id\": $('Validar Reagendar').item.json.attendance_id, \"status\": 404, \"timestamp\": $now.toISO() } }}",
+        "options": {
+          "responseCode": 404
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2000, 500],
+      "id": "erro-nao-existe-reagendar",
+      "name": "Erro Não Existe1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Log de erro no PUT reschedule\nconsole.log('[REAGENDAR] Erro na API:', JSON.stringify($json));\n\nreturn [{\n  json: {\n    erro: 'Falha ao reagendar',\n    detalhes: $json,\n    status: 500,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2660, 440],
+      "id": "log-erro-reagendar",
+      "name": "Log Erro Reag"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 500
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2880, 440],
+      "id": "erro-put-reschedule",
+      "name": "Erro PUT"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.erro }}",
+              "operator": { "type": "any", "operation": "exists" }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1340, 420],
+      "id": "check-erro-cancelar",
+      "name": "Tem Erro?3"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": "={{ $json.status || 400 }}"
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1340, 320],
+      "id": "erro-validacao-cancelar",
+      "name": "Erro Validação3"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "agendamentos",
+        "returnAll": false,
+        "limit": 1,
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "attendance_id",
+              "keyValue": "={{ $json.attendance_id }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [1560, 480],
+      "id": "buscar-agendamento-cancelar",
+      "name": "Buscar Agendamento1",
+      "credentials": {
+        "supabaseApi": {
+          "id": "{{SUPABASE_CRED_ID}}",
+          "name": "Supabase NOCODE"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Log da busca de agendamento para cancelar\nconst resultado = $input.item.json;\nconsole.log('[CANCELAR] Busca agendamento:', resultado.attendance_id ? 'Encontrado' : 'Não encontrado');\n\nreturn [{ json: resultado }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1780, 480],
+      "id": "log-busca-agendamento-cancelar",
+      "name": "Log Busca Cancel"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.attendance_id }}",
+              "operator": { "type": "number", "operation": "exists" }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [2000, 480],
+      "id": "agendamento-existe-cancelar",
+      "name": "Existe?2"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "cancelado",
+              "operator": { "type": "string", "operation": "notEquals" }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [2220, 480],
+      "id": "check-status-cancelar",
+      "name": "Não Cancelado?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"erro\": \"Agendamento já está cancelado\", \"attendance_id\": $json.attendance_id, \"status\": 409, \"timestamp\": $now.toISO() } }}",
+        "options": {
+          "responseCode": 409
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2220, 640],
+      "id": "erro-ja-cancelado",
+      "name": "Erro Já Cancelado"
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ \"https://amigobot-api.amigoapp.com.br/attendances/\" + $json.attendance_id + \"/status\" }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ $env.AMIGOBOT_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ \n  status: 'CANCELED',\n  cancel_reason: $('Validar Cancelar').item.json.motivo || 'Cancelado pelo usuário'\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2440, 480],
+      "id": "put-cancel",
+      "name": "PUT Cancel",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "CANCELED",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [2660, 480],
+      "id": "cancelado-ok",
+      "name": "Cancelado?"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "agendamentos",
+        "filterType": "string",
+        "filterString": "={{ \"attendance_id=eq.\" + $('Log Busca Cancel').item.json.attendance_id }}",
+        "dataMode": "defineBelow",
+        "columnsUi": {
+          "values": [
+            {
+              "column": "status",
+              "value": "cancelado"
+            },
+            {
+              "column": "motivo_cancelamento",
+              "value": "={{ $('Validar Cancelar').item.json.motivo || 'Cancelado pelo usuário' }}"
+            },
+            {
+              "column": "updated_at",
+              "value": "={{ $now.toISO() }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [2880, 420],
+      "id": "update-cancelamento",
+      "name": "Update Supabase1",
+      "credentials": {
+        "supabaseApi": {
+          "id": "{{SUPABASE_CRED_ID}}",
+          "name": "Supabase NOCODE"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Log de sucesso do cancelamento\nconst attendanceId = $('Log Busca Cancel').item.json.attendance_id;\nconsole.log('[CANCELAR] Sucesso - Cancelado:', attendanceId);\n\nreturn [{\n  json: {\n    sucesso: true,\n    mensagem: 'Agendamento cancelado com sucesso',\n    attendance_id: attendanceId,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3100, 420],
+      "id": "log-sucesso-cancelar",
+      "name": "Log Sucesso Cancel"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [3320, 420],
+      "id": "sucesso-cancelar",
+      "name": "Sucesso Cancelar"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"erro\": \"Agendamento não encontrado\", \"attendance_id\": $('Validar Cancelar').item.json.attendance_id, \"status\": 404, \"timestamp\": $now.toISO() } }}",
+        "options": {
+          "responseCode": 404
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2000, 620],
+      "id": "erro-nao-existe-cancelar",
+      "name": "Erro Não Existe2"
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Log de erro no PUT cancel\nconsole.log('[CANCELAR] Erro na API:', JSON.stringify($json));\n\nreturn [{\n  json: {\n    erro: 'Falha ao cancelar',\n    detalhes: $json,\n    status: 500,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2660, 620],
+      "id": "log-erro-cancelar",
+      "name": "Log Erro Cancel"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 500
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2880, 620],
+      "id": "erro-put-cancel",
+      "name": "Erro PUT1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.erro }}",
+              "operator": { "type": "any", "operation": "exists" }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1340, 540],
+      "id": "check-erro-consultar",
+      "name": "Tem Erro?4"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": "={{ $json.status || 400 }}"
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1340, 440],
+      "id": "erro-validacao-consultar",
+      "name": "Erro Validação4"
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Prepara filtro de busca para consultar\ntry {\n  const data = $input.item.json;\n  console.log('[CONSULTAR] Preparando filtro de busca');\n  \n  let filterString = '';\n  \n  if (data.attendance_id) {\n    filterString = `attendance_id=eq.${data.attendance_id}`;\n  } else if (data.telefone) {\n    filterString = `conversa_id=eq.${data.telefone}`;\n  } else if (data.cpf) {\n    // Para buscar por CPF, precisamos buscar o paciente primeiro\n    return [{ json: { ...data, buscar_por: 'cpf' } }];\n  } else if (data.paciente_id) {\n    filterString = `paciente_id=eq.${data.paciente_id}`;\n  }\n  \n  console.log('[CONSULTAR] Filtro:', filterString || 'busca por CPF');\n  return [{ json: { ...data, filterString, buscar_por: 'direto' } }];\n  \n} catch (error) {\n  console.log('[ERRO] Falha ao preparar filtro:', error.message);\n  return [{\n    json: {\n      erro: 'Erro ao preparar busca',\n      detalhes: error.message,\n      status: 500\n    }\n  }];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1560, 600],
+      "id": "preparar-filtro-consultar",
+      "name": "Preparar Filtro"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.buscar_por }}",
+              "rightValue": "cpf",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1780, 600],
+      "id": "check-tipo-busca",
+      "name": "Buscar por CPF?"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "pacientes",
+        "returnAll": false,
+        "limit": 1,
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "cpf",
+              "keyValue": "={{ $json.cpf }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [2000, 720],
+      "id": "buscar-paciente-consultar",
+      "name": "Buscar Paciente",
+      "credentials": {
+        "supabaseApi": {
+          "id": "{{SUPABASE_CRED_ID}}",
+          "name": "Supabase NOCODE"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepara filtro a partir do paciente encontrado\nconst paciente = $input.item.json;\nconsole.log('[CONSULTAR] Paciente encontrado por CPF:', paciente.pacientes_id || 'Não encontrado');\n\nif (!paciente.pacientes_id) {\n  return [{\n    json: {\n      erro: 'Paciente não encontrado com este CPF',\n      status: 404\n    }\n  }];\n}\n\nreturn [{ \n  json: { \n    filterString: `paciente_id=eq.${paciente.pacientes_id}`,\n    paciente: paciente\n  } \n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2220, 720],
+      "id": "preparar-filtro-cpf",
+      "name": "Filtro por Paciente"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "tableId": "agendamentos",
+        "returnAll": false,
+        "limit": 50,
+        "filters": {
+          "conditions": []
+        },
+        "options": {
+          "rawFilters": "={{ $json.filterString }}"
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [2440, 600],
+      "id": "buscar-agendamentos-consultar",
+      "name": "Buscar Agendamentos",
+      "credentials": {
+        "supabaseApi": {
+          "id": "{{SUPABASE_CRED_ID}}",
+          "name": "Supabase NOCODE"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// QUALITY GATE: Formata resposta da consulta\ntry {\n  const resultados = $input.all();\n  console.log('[CONSULTAR] Encontrados:', resultados.length, 'agendamentos');\n  \n  if (resultados.length === 0 || !resultados[0].json.attendance_id) {\n    return [{\n      json: {\n        sucesso: true,\n        mensagem: 'Nenhum agendamento encontrado',\n        agendamentos: [],\n        total: 0,\n        timestamp: new Date().toISOString()\n      }\n    }];\n  }\n  \n  const agendamentos = resultados.map(r => ({\n    attendance_id: r.json.attendance_id,\n    paciente_id: r.json.paciente_id,\n    profissional_id: r.json.profissional_id,\n    unidade_id: r.json.unidade_id,\n    convenio_id: r.json.convenio_id,\n    start_date: r.json.start_date,\n    status: r.json.status,\n    created_at: r.json.created_at\n  }));\n  \n  return [{\n    json: {\n      sucesso: true,\n      mensagem: `Encontrados ${agendamentos.length} agendamento(s)`,\n      agendamentos: agendamentos,\n      total: agendamentos.length,\n      timestamp: new Date().toISOString()\n    }\n  }];\n  \n} catch (error) {\n  console.log('[ERRO] Falha ao formatar consulta:', error.message);\n  return [{\n    json: {\n      erro: 'Erro ao processar resultados',\n      detalhes: error.message,\n      status: 500\n    }\n  }];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2660, 600],
+      "id": "formatar-resposta-consultar",
+      "name": "Formatar Resposta"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "conditions": [
+            {
+              "leftValue": "={{ $json.erro }}",
+              "operator": { "type": "any", "operation": "exists" }
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [2880, 600],
+      "id": "check-erro-consulta-result",
+      "name": "Erro Consulta?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": "={{ $json.status || 500 }}"
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2880, 740],
+      "id": "erro-consulta",
+      "name": "Erro Consulta"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [3100, 540],
+      "id": "sucesso-consultar",
+      "name": "Sucesso Consultar"
+    }
+  ],
+  "connections": {
+    "Webhook Entrada": {
+      "main": [[{ "node": "Validar Input", "type": "main", "index": 0 }]]
+    },
+    "Validar Input": {
+      "main": [[{ "node": "Input Válido?", "type": "main", "index": 0 }]]
+    },
+    "Input Válido?": {
+      "main": [
+        [{ "node": "Switch Rotas", "type": "main", "index": 0 }],
+        [{ "node": "Erro Input", "type": "main", "index": 0 }]
+      ]
+    },
+    "Switch Rotas": {
+      "main": [
+        [{ "node": "Validar Criar Paciente", "type": "main", "index": 0 }],
+        [{ "node": "Validar Agendar", "type": "main", "index": 0 }],
+        [{ "node": "Validar Reagendar", "type": "main", "index": 0 }],
+        [{ "node": "Validar Cancelar", "type": "main", "index": 0 }],
+        [{ "node": "Validar Consultar", "type": "main", "index": 0 }],
+        [{ "node": "Erro Rota", "type": "main", "index": 0 }]
+      ]
+    },
+    "Validar Criar Paciente": {
+      "main": [[{ "node": "Tem Erro?", "type": "main", "index": 0 }]]
+    },
+    "Tem Erro?": {
+      "main": [
+        [{ "node": "Erro Validação", "type": "main", "index": 0 }],
+        [{ "node": "POST Patient", "type": "main", "index": 0 }]
+      ]
+    },
+    "POST Patient": {
+      "main": [
+        [{ "node": "Criado?", "type": "main", "index": 0 }],
+        [{ "node": "Log Erro API", "type": "main", "index": 0 }]
+      ]
+    },
+    "Criado?": {
+      "main": [
+        [{ "node": "Salvar Supabase", "type": "main", "index": 0 }],
+        [{ "node": "Log Erro API", "type": "main", "index": 0 }]
+      ]
+    },
+    "Salvar Supabase": {
+      "main": [[{ "node": "Log Sucesso Criar", "type": "main", "index": 0 }]]
+    },
+    "Log Sucesso Criar": {
+      "main": [[{ "node": "Sucesso", "type": "main", "index": 0 }]]
+    },
+    "Log Erro API": {
+      "main": [[{ "node": "Erro API", "type": "main", "index": 0 }]]
+    },
+    "Validar Agendar": {
+      "main": [[{ "node": "Tem Erro?1", "type": "main", "index": 0 }]]
+    },
+    "Tem Erro?1": {
+      "main": [
+        [{ "node": "Erro Validação1", "type": "main", "index": 0 }],
+        [{ "node": "Buscar Paciente Tel", "type": "main", "index": 0 }]
+      ]
+    },
+    "Buscar Paciente Tel": {
+      "main": [[{ "node": "Log Busca Tel", "type": "main", "index": 0 }]]
+    },
+    "Log Busca Tel": {
+      "main": [[{ "node": "Encontrado Tel?", "type": "main", "index": 0 }]]
+    },
+    "Encontrado Tel?": {
+      "main": [
+        [{ "node": "Merge Dados", "type": "main", "index": 0 }],
+        [{ "node": "Buscar Paciente CPF", "type": "main", "index": 0 }]
+      ]
+    },
+    "Buscar Paciente CPF": {
+      "main": [[{ "node": "Log Busca CPF", "type": "main", "index": 0 }]]
+    },
+    "Log Busca CPF": {
+      "main": [[{ "node": "Encontrado CPF?", "type": "main", "index": 0 }]]
+    },
+    "Encontrado CPF?": {
+      "main": [
+        [{ "node": "Merge Dados", "type": "main", "index": 0 }],
+        [{ "node": "Log Criar Paciente", "type": "main", "index": 0 }]
+      ]
+    },
+    "Log Criar Paciente": {
+      "main": [[{ "node": "POST Patient1", "type": "main", "index": 0 }]]
+    },
+    "POST Patient1": {
+      "main": [
+        [{ "node": "Criado?1", "type": "main", "index": 0 }],
+        [{ "node": "Log Erro Criar", "type": "main", "index": 0 }]
+      ]
+    },
+    "Criado?1": {
+      "main": [
+        [{ "node": "Salvar Supabase1", "type": "main", "index": 0 }],
+        [{ "node": "Log Erro Criar", "type": "main", "index": 0 }]
+      ]
+    },
+    "Log Erro Criar": {
+      "main": [[{ "node": "Erro Criar Pac", "type": "main", "index": 0 }]]
+    },
+    "Salvar Supabase1": {
+      "main": [[{ "node": "Merge Dados", "type": "main", "index": 0 }]]
+    },
+    "Merge Dados": {
+      "main": [[{ "node": "Erro Merge?", "type": "main", "index": 0 }]]
+    },
+    "Erro Merge?": {
+      "main": [
+        [{ "node": "Erro Merge", "type": "main", "index": 0 }],
+        [{ "node": "GET Available Dates", "type": "main", "index": 0 }]
+      ]
+    },
+    "GET Available Dates": {
+      "main": [[{ "node": "Check Disponibilidade", "type": "main", "index": 0 }]]
+    },
+    "Check Disponibilidade": {
+      "main": [[{ "node": "Disponível?", "type": "main", "index": 0 }]]
+    },
+    "Disponível?": {
+      "main": [
+        [{ "node": "Erro Indisponível", "type": "main", "index": 0 }],
+        [{ "node": "POST Attendance", "type": "main", "index": 0 }]
+      ]
+    },
+    "POST Attendance": {
+      "main": [
+        [{ "node": "Criado?2", "type": "main", "index": 0 }],
+        [{ "node": "Log Erro Attendance", "type": "main", "index": 0 }]
+      ]
+    },
+    "Criado?2": {
+      "main": [
+        [{ "node": "Salvar Agendamento", "type": "main", "index": 0 }],
+        [{ "node": "Log Erro Attendance", "type": "main", "index": 0 }]
+      ]
+    },
+    "Salvar Agendamento": {
+      "main": [[{ "node": "Log Sucesso Agendar", "type": "main", "index": 0 }]]
+    },
+    "Log Sucesso Agendar": {
+      "main": [[{ "node": "Sucesso Agendar", "type": "main", "index": 0 }]]
+    },
+    "Log Erro Attendance": {
+      "main": [[{ "node": "Erro POST", "type": "main", "index": 0 }]]
+    },
+    "Validar Reagendar": {
+      "main": [[{ "node": "Tem Erro?2", "type": "main", "index": 0 }]]
+    },
+    "Tem Erro?2": {
+      "main": [
+        [{ "node": "Erro Validação2", "type": "main", "index": 0 }],
+        [{ "node": "Buscar Agendamento", "type": "main", "index": 0 }]
+      ]
+    },
+    "Buscar Agendamento": {
+      "main": [[{ "node": "Log Busca Agend", "type": "main", "index": 0 }]]
+    },
+    "Log Busca Agend": {
+      "main": [[{ "node": "Existe?1", "type": "main", "index": 0 }]]
+    },
+    "Existe?1": {
+      "main": [
+        [{ "node": "Status OK?", "type": "main", "index": 0 }],
+        [{ "node": "Erro Não Existe1", "type": "main", "index": 0 }]
+      ]
+    },
+    "Status OK?": {
+      "main": [
+        [{ "node": "PUT Reschedule", "type": "main", "index": 0 }],
+        [{ "node": "Erro Status", "type": "main", "index": 0 }]
+      ]
+    },
+    "PUT Reschedule": {
+      "main": [
+        [{ "node": "Sucesso?1", "type": "main", "index": 0 }],
+        [{ "node": "Log Erro Reag", "type": "main", "index": 0 }]
+      ]
+    },
+    "Sucesso?1": {
+      "main": [
+        [{ "node": "Update Supabase", "type": "main", "index": 0 }],
+        [{ "node": "Log Erro Reag", "type": "main", "index": 0 }]
+      ]
+    },
+    "Update Supabase": {
+      "main": [[{ "node": "Log Sucesso Reag", "type": "main", "index": 0 }]]
+    },
+    "Log Sucesso Reag": {
+      "main": [[{ "node": "Sucesso Reagendar", "type": "main", "index": 0 }]]
+    },
+    "Log Erro Reag": {
+      "main": [[{ "node": "Erro PUT", "type": "main", "index": 0 }]]
+    },
+    "Validar Cancelar": {
+      "main": [[{ "node": "Tem Erro?3", "type": "main", "index": 0 }]]
+    },
+    "Tem Erro?3": {
+      "main": [
+        [{ "node": "Erro Validação3", "type": "main", "index": 0 }],
+        [{ "node": "Buscar Agendamento1", "type": "main", "index": 0 }]
+      ]
+    },
+    "Buscar Agendamento1": {
+      "main": [[{ "node": "Log Busca Cancel", "type": "main", "index": 0 }]]
+    },
+    "Log Busca Cancel": {
+      "main": [[{ "node": "Existe?2", "type": "main", "index": 0 }]]
+    },
+    "Existe?2": {
+      "main": [
+        [{ "node": "Não Cancelado?", "type": "main", "index": 0 }],
+        [{ "node": "Erro Não Existe2", "type": "main", "index": 0 }]
+      ]
+    },
+    "Não Cancelado?": {
+      "main": [
+        [{ "node": "PUT Cancel", "type": "main", "index": 0 }],
+        [{ "node": "Erro Já Cancelado", "type": "main", "index": 0 }]
+      ]
+    },
+    "PUT Cancel": {
+      "main": [
+        [{ "node": "Cancelado?", "type": "main", "index": 0 }],
+        [{ "node": "Log Erro Cancel", "type": "main", "index": 0 }]
+      ]
+    },
+    "Cancelado?": {
+      "main": [
+        [{ "node": "Update Supabase1", "type": "main", "index": 0 }],
+        [{ "node": "Log Erro Cancel", "type": "main", "index": 0 }]
+      ]
+    },
+    "Update Supabase1": {
+      "main": [[{ "node": "Log Sucesso Cancel", "type": "main", "index": 0 }]]
+    },
+    "Log Sucesso Cancel": {
+      "main": [[{ "node": "Sucesso Cancelar", "type": "main", "index": 0 }]]
+    },
+    "Log Erro Cancel": {
+      "main": [[{ "node": "Erro PUT1", "type": "main", "index": 0 }]]
+    },
+    "Validar Consultar": {
+      "main": [[{ "node": "Tem Erro?4", "type": "main", "index": 0 }]]
+    },
+    "Tem Erro?4": {
+      "main": [
+        [{ "node": "Erro Validação4", "type": "main", "index": 0 }],
+        [{ "node": "Preparar Filtro", "type": "main", "index": 0 }]
+      ]
+    },
+    "Preparar Filtro": {
+      "main": [[{ "node": "Buscar por CPF?", "type": "main", "index": 0 }]]
+    },
+    "Buscar por CPF?": {
+      "main": [
+        [{ "node": "Buscar Paciente", "type": "main", "index": 0 }],
+        [{ "node": "Buscar Agendamentos", "type": "main", "index": 0 }]
+      ]
+    },
+    "Buscar Paciente": {
+      "main": [[{ "node": "Filtro por Paciente", "type": "main", "index": 0 }]]
+    },
+    "Filtro por Paciente": {
+      "main": [[{ "node": "Buscar Agendamentos", "type": "main", "index": 0 }]]
+    },
+    "Buscar Agendamentos": {
+      "main": [[{ "node": "Formatar Resposta", "type": "main", "index": 0 }]]
+    },
+    "Formatar Resposta": {
+      "main": [[{ "node": "Erro Consulta?", "type": "main", "index": 0 }]]
+    },
+    "Erro Consulta?": {
+      "main": [
+        [{ "node": "Erro Consulta", "type": "main", "index": 0 }],
+        [{ "node": "Sucesso Consultar", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 1,
+  "updatedAt": "2025-12-15T00:00:00.000Z",
+  "versionId": "00000000-0000-0000-0000-000000000001"
+}
